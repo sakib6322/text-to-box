@@ -292,6 +292,7 @@ export default function CreateQuestionAI() {
   const [generatingExplanations, setGeneratingExplanations] = useState(false);
   const [queuedQuestions, setQueuedQuestions] = useState<DraftQuestion[]>([]);
   const [activeQuestionIndex, setActiveQuestionIndex] = useState(0);
+  const questionStemRef = useRef<HTMLDivElement>(null);
   /** Questions selected in preview for bulk match-approve / point linking. */
   const [selectedQuestionIds, setSelectedQuestionIds] = useState<Set<string>>(() => new Set());
   const [conceptDetailsOpen, setConceptDetailsOpen] = useState(false);
@@ -1083,9 +1084,14 @@ export default function CreateQuestionAI() {
       });
       const data = (await resp.json().catch(() => ({}))) as { error?: string };
       if (!resp.ok) throw new Error(typeof data?.error === "string" ? data.error : "Save failed");
-      toast.success(`${payload.questions.length} question saved`);
+      const savedCount = payload.questions.length;
+      toast.success(
+        `${savedCount} question${savedCount === 1 ? "" : "s"} saved successfully. Refreshing page...`,
+      );
       setQueuedQuestions([]);
       setSelectedQuestionIds(new Set());
+      setQuestionMode(null);
+      window.setTimeout(() => window.location.reload(), 1800);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Save failed");
     } finally {
@@ -1126,12 +1132,19 @@ export default function CreateQuestionAI() {
   };
 
   const selectQueuedQuestion = (index: number) => {
-    if (index === activeQuestionIndex) return;
-    updateActiveDraftFromForm();
-    const q = queuedQuestions[index];
-    if (!q) return;
-    setActiveQuestionIndex(index);
-    loadQuestionIntoForm(q);
+    if (index !== activeQuestionIndex) {
+      updateActiveDraftFromForm();
+      const q = queuedQuestions[index];
+      if (!q) return;
+      setActiveQuestionIndex(index);
+      loadQuestionIntoForm(q);
+    }
+    window.requestAnimationFrame(() => {
+      const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "auto"
+        : "smooth";
+      questionStemRef.current?.scrollIntoView({ behavior, block: "nearest" });
+    });
   };
 
   const handleBulkImport = async (rawOverride?: string) => {
@@ -1706,8 +1719,23 @@ export default function CreateQuestionAI() {
         </Card>
       </div>
 
-      <Card className="mx-3 p-3 sm:p-4 md:mx-0">
-        <div className="text-sm font-medium">Question details</div>
+      <div
+        className={cn(
+          "grid items-start gap-4",
+          queuedQuestions.length > 0 && "lg:grid-cols-[minmax(0,1fr)_minmax(20rem,0.8fr)]",
+        )}
+      >
+      <Card
+        className="order-2 mx-3 p-3 sm:p-4 md:mx-0 lg:order-1"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-sm font-medium">Question details</div>
+          {queuedQuestions.length > 1 ? (
+            <Badge variant="secondary">
+              Question {activeQuestionIndex + 1} of {queuedQuestions.length}
+            </Badge>
+          ) : null}
+        </div>
         <p className="mb-4 mt-1 text-xs text-muted-foreground">All fields are editable. Multi-value fields use one or more lines.</p>
 
         <div className="space-y-2">
@@ -1816,7 +1844,10 @@ export default function CreateQuestionAI() {
         ) : null}
 
         {questionMode === "mcq" ? (
-          <div className="mt-6 space-y-4 border-t pt-5 sm:mt-8 sm:pt-6">
+          <div
+            ref={questionStemRef}
+            className="scroll-mt-20 mt-6 space-y-4 border-t pt-5 sm:mt-8 sm:pt-6"
+          >
             <div className="text-sm font-medium text-primary">MCQ</div>
             <div className="space-y-2">
               <Label>Question (stem) *</Label>
@@ -1873,7 +1904,10 @@ export default function CreateQuestionAI() {
         ) : null}
 
         {questionMode === "sba" ? (
-          <div className="mt-6 space-y-4 border-t pt-5 sm:mt-8 sm:pt-6">
+          <div
+            ref={questionStemRef}
+            className="scroll-mt-20 mt-6 space-y-4 border-t pt-5 sm:mt-8 sm:pt-6"
+          >
             <div className="text-sm font-medium text-primary">SBA (single best answer)</div>
             <div className="space-y-2">
               <Label>Question *</Label>
@@ -1925,7 +1959,12 @@ export default function CreateQuestionAI() {
       </Card>
 
       {/* Desktop actions */}
-      <div className="mx-3 hidden flex-wrap items-center justify-end gap-2 border-t pt-2 md:mx-0 md:flex">
+      <div
+        className={cn(
+          "order-3 mx-3 hidden flex-wrap items-center justify-end gap-2 border-t pt-2 md:mx-0 md:flex lg:order-3",
+          queuedQuestions.length > 0 && "lg:col-span-2",
+        )}
+      >
         <Can permission="question_bank.create_ai.add">
         <Button type="button" variant="secondary" onClick={() => addQuestionToPaper("mcq")}>
           <Plus className="mr-2 h-4 w-4" />
@@ -1977,7 +2016,7 @@ export default function CreateQuestionAI() {
       </div>
 
       {queuedQuestions.length > 0 && (
-        <Card className="mx-3 p-3 sm:p-4 md:mx-0">
+        <Card className="order-1 mx-3 p-3 shadow-sm sm:p-4 md:mx-0 lg:sticky lg:top-4 lg:order-2">
           <div className="mb-2 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
             <div>
               <div className="text-sm font-medium">Question paper preview ({queuedQuestions.length})</div>
@@ -2092,6 +2131,7 @@ export default function CreateQuestionAI() {
           </div>
         </Card>
       )}
+      </div>
 
       <ConfirmDeleteDialog
         open={Boolean(deleteQuestionTarget)}
