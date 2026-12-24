@@ -1,5 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Loader2, Pencil, Plus, Trash2, BookOpen, FolderTree, X } from "lucide-react";
+import {
+  Loader2,
+  Pencil,
+  Plus,
+  Trash2,
+  BookOpen,
+  FolderTree,
+  X,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+} from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -129,6 +141,11 @@ export default function AllQuestions() {
   const [type, setType] = useState("all");
   const [status, setStatus] = useState("all");
   const [difficulty, setDifficulty] = useState("all");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [pageSizeInput, setPageSizeInput] = useState("20");
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
 
   const canEdit = useCan("question_bank.questions.edit");
   const canDelete = useCan("question_bank.questions.delete");
@@ -288,15 +305,24 @@ export default function AllQuestions() {
       if (filterChapter !== "all") qs.set("chapter", filterChapter);
       if (filterTopic !== "all") qs.set("topic", filterTopic);
       if (filterConcept !== "all") qs.set("concept", filterConcept);
+      qs.set("page", String(page));
+      qs.set("limit", String(pageSize));
       const resp = await fetch(apiUrl(`/api/questions?${qs.toString()}`));
       const data = await resp.json();
       if (!resp.ok) throw new Error(data?.error ?? "Load failed");
       setRows(Array.isArray(data?.rows) ? data.rows : []);
+      setTotal(Number(data?.total ?? data?.rows?.length ?? 0));
+      setTotalPages(Math.max(1, Number(data?.totalPages ?? 1)));
+      if (Number(data?.page) && Number(data.page) !== page) setPage(Number(data.page));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Load failed");
     } finally {
       setLoading(false);
     }
+  }, [search, type, status, difficulty, filterSubject, filterSystem, filterChapter, filterTopic, filterConcept, page, pageSize]);
+
+  useEffect(() => {
+    setPage(1);
   }, [search, type, status, difficulty, filterSubject, filterSystem, filterChapter, filterTopic, filterConcept]);
 
   useEffect(() => {
@@ -486,7 +512,7 @@ export default function AllQuestions() {
     }
   };
 
-  const resultCount = useMemo(() => rows.length, [rows]);
+  const resultCount = useMemo(() => total, [total]);
   const selectedCount = selectedIds.size;
   const allVisibleSelected = rows.length > 0 && rows.every((r) => selectedIds.has(r.id));
 
@@ -827,7 +853,7 @@ export default function AllQuestions() {
                 </div>
               ) : null}
               <QuestionPaperCard
-                index={i}
+                index={(page - 1) * pageSize + i}
                 questionMode={r.questionMode}
                 subject={r.subject}
                 system={r.system}
@@ -887,6 +913,89 @@ export default function AllQuestions() {
           ))}
         </div>
       )}
+      {!loading && rows.length > 0 ? (
+        <div className="print:hidden flex flex-col items-center gap-3 rounded-lg border bg-card px-4 py-4 text-sm">
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <span className="font-medium text-foreground">Questions per page:</span>
+            <Input
+              type="number"
+              min={1}
+              max={5000}
+              value={pageSizeInput}
+              onChange={(e) => {
+                setPageSizeInput(e.target.value);
+              }}
+              onBlur={() => {
+                const next = Number(pageSizeInput);
+                const committed = Number.isFinite(next) && next >= 1
+                  ? Math.min(5000, Math.floor(next))
+                  : 20;
+                setPageSize(committed);
+                setPageSizeInput(String(committed));
+                setPage(1);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                }
+              }}
+              className="h-9 w-24 text-center tabular-nums"
+              aria-label="Questions per page"
+            />
+          </div>
+          <p className="text-muted-foreground tabular-nums">
+            {(page - 1) * pageSize + 1}-{Math.min(page * pageSize, total)} of {total} (Total Pages: {totalPages})
+          </p>
+          <div className="flex items-center gap-1">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="h-9 w-9"
+              onClick={() => setPage(1)}
+              disabled={page <= 1}
+              aria-label="First page"
+            >
+              <ChevronsLeft className="h-4 w-4" />
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="h-9 w-9"
+              onClick={() => setPage((current) => Math.max(1, current - 1))}
+              disabled={page <= 1}
+              aria-label="Previous page"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </Button>
+            <span className="mx-2 min-w-16 text-center tabular-nums">{page} / {totalPages}</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="h-9 w-9"
+              onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+              disabled={page >= totalPages}
+              aria-label="Next page"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="h-9 w-9"
+              onClick={() => setPage(totalPages)}
+              disabled={page >= totalPages}
+              aria-label="Last page"
+            >
+              <ChevronsRight className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+      ) : null}
       <ConfirmDeleteDialog
         open={Boolean(deleteTarget)}
         onOpenChange={(open) => !open && setDeleteTarget(null)}

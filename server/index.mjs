@@ -3501,11 +3501,18 @@ app.get("/api/questions", async (req, res) => {
       if (!sourcePointIdsForBoard.length) return res.json({ rows: [] });
     }
 
+    const requestedLimit = Number.parseInt(String(req.query.limit ?? "20"), 10);
+    const limit = Number.isFinite(requestedLimit) ? Math.min(Math.max(requestedLimit, 1), 5000) : 20;
+    const requestedPage = Number.parseInt(String(req.query.page ?? "1"), 10);
+    const page = Number.isFinite(requestedPage) ? Math.max(requestedPage, 1) : 1;
+    const from = (page - 1) * limit;
+    const to = from + limit - 1;
+
     let query = db
       .from("questions")
-      .select("id, created_at, source_point_id, question_mode, stem, payload, status, difficulty, marks, subject, system, chapter, topic, concept")
+      .select("id, created_at, source_point_id, question_mode, stem, payload, status, difficulty, marks, subject, system, chapter, topic, concept", { count: "exact" })
       .order("created_at", { ascending: false })
-      .limit(300);
+      .range(from, to);
     if (type) query = query.eq("question_mode", type);
     if (status) query = query.eq("status", status);
     if (difficulty) query = query.eq("difficulty", difficulty);
@@ -3516,7 +3523,14 @@ app.get("/api/questions", async (req, res) => {
     if (concept) query = query.eq("concept", concept);
     if (sourcePointIdsForBoard) query = query.in("source_point_id", sourcePointIdsForBoard);
 
-    const { data, error } = await query;
+    if (search) {
+      const escapedSearch = search.replaceAll(",", " ").replaceAll("%", "\\%");
+      query = query.or(
+        `subject.ilike.%${escapedSearch}%,system.ilike.%${escapedSearch}%,chapter.ilike.%${escapedSearch}%,topic.ilike.%${escapedSearch}%,concept.ilike.%${escapedSearch}%,stem.ilike.%${escapedSearch}%`,
+      );
+    }
+
+    const { data, error, count } = await query;
     if (error) return res.status(500).json({ error: error.message });
     let rows = (data ?? []).map((q) => ({
       id: q.id,
@@ -3533,15 +3547,14 @@ app.get("/api/questions", async (req, res) => {
       mcq: q.question_mode === "mcq" ? (q.payload && typeof q.payload === "object" ? q.payload : { stem: q.stem }) : null,
       sba: q.question_mode === "sba" ? (q.payload && typeof q.payload === "object" ? q.payload : { stem: q.stem }) : null,
     }));
-    if (search) {
-      rows = rows.filter((q) =>
-        `${q.subject} ${q.system} ${q.chapter} ${q.topic} ${q.concept} ${q.mcq?.stem ?? ""} ${q.sba?.stem ?? ""}`
-          .toLowerCase()
-          .includes(search),
-      );
-    }
     rows = await enrichQuestionsWithBoards(db, rows);
-    return res.json({ rows });
+    return res.json({
+      rows,
+      total: count ?? rows.length,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil((count ?? rows.length) / limit)),
+    });
   } catch (e) {
     console.error(e);
     return res.status(500).json({ error: e instanceof Error ? e.message : "Unknown error" });
